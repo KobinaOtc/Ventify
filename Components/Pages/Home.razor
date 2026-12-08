@@ -1,0 +1,167 @@
+﻿@page "/"
+@rendermode InteractiveServer
+@inject EventService EventService
+
+<PageTitle>Ventify — Community Events</PageTitle>
+
+<section class="ventify-hero mb-4 p-4 p-md-5 rounded-3 text-white" aria-labelledby="hero-heading">
+    <div class="row align-items-center">
+        <div class="col-lg-8">
+            <h1 id="hero-heading" class="display-5 fw-bold mb-2">Discover Local Community Events</h1>
+            <p class="lead mb-3">
+                Connect with neighbors, join workshops, and RSVP in one click—no ticketing clutter.
+            </p>
+        </div>
+        <div class="col-lg-4 text-lg-end">
+            <AuthorizeView>
+                <Authorized>
+                    <a href="/events/create" class="btn btn-light btn-lg fw-semibold shadow-sm">
+                        + Host an Event
+                    </a>
+                </Authorized>
+                <NotAuthorized>
+                    <a href="Account/Register" class="btn btn-light btn-lg fw-semibold shadow-sm">
+                        Join Ventify to Host or RSVP
+                    </a>
+                </NotAuthorized>
+            </AuthorizeView>
+        </div>
+    </div>
+</section>
+
+<section class="mb-4" aria-label="Search events">
+    <div class="row g-2 align-items-center">
+        <div class="col-md-8">
+            <label for="event-search" class="visually-hidden">Search events by title or location</label>
+            <input id="event-search"
+                   type="search"
+                   class="form-control form-control-lg"
+                   placeholder="Search by event title or location..."
+                   @bind="searchQuery"
+                   @bind:event="oninput" />
+        </div>
+        <div class="col-md-4 text-md-end text-muted">
+            Showing <strong>@FilteredEvents.Count</strong> @(FilteredEvents.Count == 1 ? "event" : "events")
+        </div>
+    </div>
+</section>
+
+@if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert alert-danger" role="alert">
+        <strong>Error:</strong> @errorMessage
+    </div>
+}
+else if (isLoading)
+{
+    <div class="text-center py-5" role="status" aria-live="polite">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading events...</span>
+        </div>
+        <p class="mt-2 text-muted">Loading community events...</p>
+    </div>
+}
+else if (FilteredEvents.Count == 0)
+{
+    <div class="text-center py-5 border rounded-3 bg-light">
+        <h2 class="h4">No events found</h2>
+        <p class="text-muted mb-3">
+            @(string.IsNullOrWhiteSpace(searchQuery)
+                ? "Be the first to host a community gathering on Ventify!"
+                : $"No events matched \"{searchQuery}\". Try another keyword.")
+        </p>
+        <a href="/events/create" class="btn btn-primary">Create an Event</a>
+    </div>
+}
+else
+{
+    <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
+        @foreach (var ev in FilteredEvents)
+        {
+            var spotsLeft = Math.Max(0, ev.Capacity - ev.Rsvps.Count);
+            var isFull = spotsLeft == 0;
+
+            <div class="col">
+                <article class="card h-100 shadow-sm event-card">
+                    @if (!string.IsNullOrWhiteSpace(ev.ImageUrl))
+                    {
+                        <img src="@ev.ImageUrl"
+                             class="card-img-top event-card-img"
+                             alt="Cover image for @ev.Title"
+                             loading="lazy" />
+                    }
+                    else
+                    {
+                        <div class="event-card-placeholder d-flex align-items-center justify-content-center text-white fw-bold"
+                             aria-hidden="true">
+                            <span>@ev.EventDate.ToString("MMM dd")</span>
+                        </div>
+                    }
+
+                    <div class="card-body d-flex flex-column">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="badge bg-primary-subtle text-primary-emphasis">
+                                @ev.EventDate.ToString("ddd, MMM d • h:mm tt")
+                            </span>
+                            @if (isFull)
+                            {
+                                <span class="badge bg-danger">Full</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-success-subtle text-success-emphasis">
+                                    @spotsLeft @(spotsLeft == 1 ? "spot" : "spots") left
+                                </span>
+                            }
+                        </div>
+
+                        <h2 class="card-title h5 fw-bold">@ev.Title</h2>
+                        <p class="card-text text-muted small mb-2">
+                            <strong>Location:</strong> @ev.Location
+                        </p>
+                        <p class="card-text flex-grow-1">
+                            @(ev.Description.Length > 110 ? ev.Description[..110] + "..." : ev.Description)
+                        </p>
+
+                        <div class="mt-3 pt-2 border-top d-flex justify-content-between align-items-center">
+                            <small class="text-muted">@ev.Rsvps.Count / @ev.Capacity going</small>
+                            <a href="/events/@ev.Id" class="btn btn-outline-primary btn-sm fw-semibold">
+                                View &amp; RSVP
+                            </a>
+                        </div>
+                    </div>
+                </article>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private List<Event> events = new();
+    private string searchQuery = string.Empty;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    private List<Event> FilteredEvents => string.IsNullOrWhiteSpace(searchQuery)
+        ? events
+        : events.Where(e =>
+            e.Title.Contains(searchQuery, StringComparison.OrdinalIgnoreCase) ||
+            e.Location.Contains(searchQuery, StringComparison.OrdinalIgnoreCase))
+          .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            events = await EventService.GetAllEventsAsync();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Unable to load events right now. ({ex.Message})";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+}

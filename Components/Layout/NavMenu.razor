@@ -1,0 +1,28 @@
+﻿<div class="top-row ps-3 navbar navbar-dark">
+    <div class="container-fluid">
+        <a class="navbar-brand d-flex align-items-center" href="">
+            <img src="images/ventify-logo.webp" alt="Ventify Home" class="ventify-sidebar-logo" />
+        </a>
+    </div>
+</div>
+
+<div class="nav-item px-3">
+    <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
+        <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Discover Events
+    </NavLink>
+</div>
+
+<AuthorizeView>
+    <Authorized>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="my-events">
+                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> My Events
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="events/create">
+                <span class="bi bi-plus-square-fill-nav-menu" aria-hidden="true"></span> Host an Event
+            </NavLink>
+        </div>
+    </Authorized>
+</AuthorizeView>

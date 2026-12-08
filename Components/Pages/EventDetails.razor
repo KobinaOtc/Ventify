@@ -1,0 +1,277 @@
+@page "/events/{Id:int}"
+@rendermode InteractiveServer
+@inject EventService EventService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+
+<PageTitle>@(currentEvent?.Title ?? "Event Details") — Ventify</PageTitle>
+
+<div class="mb-3">
+    <a href="/" class="btn btn-link ps-0 text-decoration-none">&larr; Back to All Events</a>
+</div>
+
+@if (!string.IsNullOrEmpty(statusMessage))
+{
+    <div class="alert @(isError ? "alert-danger" : "alert-success") alert-dismissible fade show" role="alert">
+        @statusMessage
+        <button type="button" class="btn-close" aria-label="Close alert" @onclick="() => statusMessage = null"></button>
+    </div>
+}
+
+@if (isLoading)
+{
+    <div class="text-center py-5" role="status">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading event details...</span>
+        </div>
+    </div>
+}
+else if (currentEvent is null)
+{
+    <div class="alert alert-warning" role="alert">
+        <h1 class="h4">Event Not Found</h1>
+        <p class="mb-0">This event may have been removed or the link is invalid.</p>
+    </div>
+}
+else
+{
+    var spotsLeft = Math.Max(0, currentEvent.Capacity - currentEvent.Rsvps.Count);
+    var isFull = spotsLeft == 0;
+    var hasRsvped = !string.IsNullOrEmpty(currentUserId) &&
+                    currentEvent.Rsvps.Any(r => r.UserId == currentUserId);
+    var isOrganizer = !string.IsNullOrEmpty(currentUserId) &&
+                      currentEvent.OrganizerId == currentUserId;
+
+    <div class="card shadow-sm mb-4">
+        @if (!string.IsNullOrWhiteSpace(currentEvent.ImageUrl))
+        {
+            <img src="@currentEvent.ImageUrl"
+                 class="card-img-top event-detail-banner"
+                 alt="Banner image for @currentEvent.Title" />
+        }
+
+        <div class="card-body p-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+                <div>
+                    <h1 class="h2 fw-bold mb-1">@currentEvent.Title</h1>
+                    <p class="text-muted mb-0">Hosted by <strong>@currentEvent.OrganizerName</strong></p>
+                </div>
+
+                @if (isOrganizer)
+                {
+                    <div class="d-flex gap-2">
+                        <a href="/events/edit/@currentEvent.Id" class="btn btn-outline-secondary btn-sm">
+                            Edit Event
+                        </a>
+                        @if (!confirmingDelete)
+                        {
+                            <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => confirmingDelete = true">
+                                Delete Event
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+
+            @if (confirmingDelete)
+            {
+                <div class="alert alert-danger d-flex flex-wrap justify-content-between align-items-center gap-2" role="alert">
+                    <span>Are you sure you want to permanently delete this event and all its RSVPs?</span>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-danger btn-sm" disabled="@isProcessing" @onclick="HandleDeleteAsync">
+                            Yes, Delete
+                        </button>
+                        <button type="button" class="btn btn-secondary btn-sm" @onclick="() => confirmingDelete = false">
+                            Cancel
+                        </button>
+                    </div>
+                </div>
+            }
+
+            <div class="row g-3 my-3 p-3 bg-light rounded-3">
+                <div class="col-md-4">
+                    <div class="small text-muted text-uppercase fw-semibold">Date &amp; Time</div>
+                    <div class="fw-medium">@currentEvent.EventDate.ToString("dddd, MMMM d, yyyy")</div>
+                    <div>@currentEvent.EventDate.ToString("h:mm tt")</div>
+                </div>
+                <div class="col-md-4">
+                    <div class="small text-muted text-uppercase fw-semibold">Location</div>
+                    <div class="fw-medium">@currentEvent.Location</div>
+                </div>
+                <div class="col-md-4">
+                    <div class="small text-muted text-uppercase fw-semibold">Attendance</div>
+                    <div class="fw-medium">@currentEvent.Rsvps.Count of @currentEvent.Capacity spots filled</div>
+                    <div class="small @(isFull ? "text-danger fw-semibold" : "text-success")">
+                        @(isFull ? "Event is at full capacity" : $"{spotsLeft} spots remaining")
+                    </div>
+                </div>
+            </div>
+
+            <h2 class="h5 fw-bold mt-4">About This Event</h2>
+            <p class="mb-4" style="white-space: pre-line;">@currentEvent.Description</p>
+
+            <div class="border-top pt-3">
+                <AuthorizeView>
+                    <Authorized>
+                        @if (hasRsvped)
+                        {
+                            <div class="d-flex flex-wrap align-items-center gap-3">
+                                <span class="badge bg-success fs-6 py-2 px-3">You are RSVP'd</span>
+                                <button type="button"
+                                        class="btn btn-outline-danger"
+                                        disabled="@isProcessing"
+                                        @onclick="HandleToggleRsvpAsync">
+                                    @(isProcessing ? "Updating..." : "Cancel RSVP")
+                                </button>
+                            </div>
+                        }
+                        else
+                        {
+                            <button type="button"
+                                    class="btn btn-primary btn-lg"
+                                    disabled="@(isFull || isProcessing)"
+                                    @onclick="HandleToggleRsvpAsync">
+                                @(isProcessing ? "Reserving..." : isFull ? "Event Full" : "RSVP for This Event")
+                            </button>
+                        }
+                    </Authorized>
+                    <NotAuthorized>
+                        <div class="alert alert-info mb-0" role="status">
+                            Please <a href="Account/Login" class="alert-link">log in</a> or
+                            <a href="Account/Register" class="alert-link">create an account</a> to RSVP for this event.
+                        </div>
+                    </NotAuthorized>
+                </AuthorizeView>
+            </div>
+        </div>
+    </div>
+
+    @if (isOrganizer)
+    {
+        <section class="card shadow-sm" aria-labelledby="attendees-heading">
+            <div class="card-header bg-white py-3">
+                <h2 id="attendees-heading" class="h5 mb-0 fw-bold">
+                    Attendee Roster (@currentEvent.Rsvps.Count)
+                </h2>
+            </div>
+            <div class="card-body">
+                @if (currentEvent.Rsvps.Count == 0)
+                {
+                    <p class="text-muted mb-0">No one has RSVP'd yet.</p>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th scope="col">#</th>
+                                    <th scope="col">Attendee Email</th>
+                                    <th scope="col">RSVP Date (UTC)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @{ int index = 1; }
+                                @foreach (var rsvp in currentEvent.Rsvps.OrderBy(r => r.CreatedAt))
+                                {
+                                    <tr>
+                                        <td>@(index++)</td>
+                                        <td>@rsvp.UserEmail</td>
+                                        <td>@rsvp.CreatedAt.ToString("MMM dd, yyyy h:mm tt")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </section>
+    }
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private Event? currentEvent;
+    private string? currentUserId;
+    private string? currentUserEmail;
+    private bool isLoading = true;
+    private bool isProcessing;
+    private bool confirmingDelete;
+    private string? statusMessage;
+    private bool isError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        if (user.Identity?.IsAuthenticated == true)
+        {
+            currentUserId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            currentUserEmail = user.Identity.Name;
+        }
+
+        await LoadEventAsync();
+    }
+
+    private async Task LoadEventAsync()
+    {
+        isLoading = true;
+        try
+        {
+            currentEvent = await EventService.GetEventByIdAsync(Id);
+        }
+        catch (Exception ex)
+        {
+            isError = true;
+            statusMessage = $"Failed to load event details: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task HandleToggleRsvpAsync()
+    {
+        if (currentEvent is null || string.IsNullOrEmpty(currentUserId))
+            return;
+
+        isProcessing = true;
+        statusMessage = null;
+
+        var result = await EventService.ToggleRsvpAsync(
+            currentEvent.Id,
+            currentUserId,
+            currentUserEmail ?? "Attendee");
+
+        isError = !result.Success;
+        statusMessage = result.Message;
+
+        // Refresh event data so capacity and roster update immediately
+        currentEvent = await EventService.GetEventByIdAsync(Id);
+        isProcessing = false;
+    }
+
+    private async Task HandleDeleteAsync()
+    {
+        if (currentEvent is null || string.IsNullOrEmpty(currentUserId))
+            return;
+
+        isProcessing = true;
+        var result = await EventService.DeleteEventAsync(currentEvent.Id, currentUserId);
+
+        if (result.Success)
+        {
+            Navigation.NavigateTo("/my-events");
+        }
+        else
+        {
+            isError = true;
+            statusMessage = result.Message;
+            confirmingDelete = false;
+            isProcessing = false;
+        }
+    }
+}

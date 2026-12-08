@@ -1,0 +1,183 @@
+@page "/events/create"
+@page "/events/edit/{Id:int}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject EventService EventService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+
+<PageTitle>@(IsEditMode ? "Edit Event" : "Create Event") — Ventify</PageTitle>
+
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="mb-3">
+            <a href="@(IsEditMode ? $"/events/{Id}" : "/")" class="btn btn-link ps-0 text-decoration-none">
+                &larr; Back
+            </a>
+        </div>
+
+        <div class="card shadow-sm">
+            <div class="card-body p-4">
+                <h1 class="h3 fw-bold mb-1">@(IsEditMode ? "Edit Community Event" : "Host a New Event")</h1>
+                <p class="text-muted mb-4">
+                    Fill out the details below so community members can discover and RSVP to your event.
+                </p>
+
+                @if (!string.IsNullOrEmpty(errorMessage))
+                {
+                    <div class="alert alert-danger" role="alert">@errorMessage</div>
+                }
+
+                @if (isLoading)
+                {
+                    <div class="text-center py-4" role="status">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">Loading form...</span>
+                        </div>
+                    </div>
+                }
+                else if (unauthorizedEdit)
+                {
+                    <div class="alert alert-warning" role="alert">
+                        You do not have permission to edit this event.
+                    </div>
+                }
+                else
+                {
+                    <EditForm Model="eventModel" OnValidSubmit="HandleSubmitAsync" FormName="ventify-event-form">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary class="text-danger mb-3" />
+
+                        <div class="mb-3">
+                            <label for="title" class="form-label fw-semibold">Event Title</label>
+                            <InputText id="title" class="form-control" @bind-Value="eventModel.Title" placeholder="e.g., Saturday Neighborhood Cleanup" />
+                            <ValidationMessage For="() => eventModel.Title" class="text-danger small" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="description" class="form-label fw-semibold">Description</label>
+                            <InputTextArea id="description" class="form-control" rows="4" @bind-Value="eventModel.Description" placeholder="What should attendees expect or bring?" />
+                            <ValidationMessage For="() => eventModel.Description" class="text-danger small" />
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-6">
+                                <label for="eventDate" class="form-label fw-semibold">Date &amp; Time</label>
+                                <InputDate id="eventDate" Type="InputDateType.DateTimeLocal" class="form-control" @bind-Value="eventModel.EventDate" />
+                                <ValidationMessage For="() => eventModel.EventDate" class="text-danger small" />
+                            </div>
+                            <div class="col-md-6">
+                                <label for="capacity" class="form-label fw-semibold">Max Capacity</label>
+                                <InputNumber id="capacity" class="form-control" @bind-Value="eventModel.Capacity" />
+                                <ValidationMessage For="() => eventModel.Capacity" class="text-danger small" />
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="location" class="form-label fw-semibold">Location</label>
+                            <InputText id="location" class="form-control" @bind-Value="eventModel.Location" placeholder="e.g., Community Center Room B or Park Pavilion" />
+                            <ValidationMessage For="() => eventModel.Location" class="text-danger small" />
+                        </div>
+
+                        <div class="mb-4">
+                            <label for="imageUrl" class="form-label fw-semibold">Cover Image URL <span class="text-muted fw-normal">(Optional)</span></label>
+                            <InputText id="imageUrl" class="form-control" @bind-Value="eventModel.ImageUrl" placeholder="https://example.com/event-photo.jpg" />
+                            <ValidationMessage For="() => eventModel.ImageUrl" class="text-danger small" />
+                        </div>
+
+                        <div class="d-flex gap-2">
+                            <button type="submit" class="btn btn-primary px-4" disabled="@isSubmitting">
+                                @(isSubmitting ? "Saving..." : IsEditMode ? "Save Changes" : "Publish Event")
+                            </button>
+                            <a href="@(IsEditMode ? $"/events/{Id}" : "/")" class="btn btn-outline-secondary">
+                                Cancel
+                            </a>
+                        </div>
+                    </EditForm>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private bool IsEditMode => Id.HasValue;
+    private Event eventModel = new();
+    private string? currentUserId;
+    private string? currentUserEmail;
+    private bool isLoading = true;
+    private bool isSubmitting;
+    private bool unauthorizedEdit;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+        currentUserId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        currentUserEmail = user.Identity?.Name ?? "Community Organizer";
+
+        if (IsEditMode)
+        {
+            var existing = await EventService.GetEventByIdAsync(Id!.Value);
+            if (existing is null)
+            {
+                errorMessage = "Event not found.";
+            }
+            else if (existing.OrganizerId != currentUserId)
+            {
+                unauthorizedEdit = true;
+            }
+            else
+            {
+                eventModel = existing;
+            }
+        }
+
+        isLoading = false;
+    }
+
+    private async Task HandleSubmitAsync()
+    {
+        if (string.IsNullOrEmpty(currentUserId))
+        {
+            errorMessage = "You must be logged in to save an event.";
+            return;
+        }
+
+        isSubmitting = true;
+        errorMessage = null;
+
+        if (IsEditMode)
+        {
+            var result = await EventService.UpdateEventAsync(eventModel, currentUserId);
+            if (result.Success)
+            {
+                Navigation.NavigateTo($"/events/{eventModel.Id}");
+            }
+            else
+            {
+                errorMessage = result.Message;
+                isSubmitting = false;
+            }
+        }
+        else
+        {
+            eventModel.OrganizerId = currentUserId;
+            eventModel.OrganizerName = currentUserEmail ?? "Organizer";
+
+            var result = await EventService.CreateEventAsync(eventModel);
+            if (result.Success)
+            {
+                Navigation.NavigateTo($"/events/{eventModel.Id}");
+            }
+            else
+            {
+                errorMessage = result.Message;
+                isSubmitting = false;
+            }
+        }
+    }
+}

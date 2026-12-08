@@ -1,0 +1,119 @@
+@page "/my-events"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject EventService EventService
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>My Events — Ventify</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <div>
+        <h1 class="h2 fw-bold mb-1">My Events &amp; RSVPs</h1>
+        <p class="text-muted mb-0">Manage the community events you organize and track your upcoming reservations.</p>
+    </div>
+    <a href="/events/create" class="btn btn-primary">+ Host an Event</a>
+</div>
+
+@if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert alert-danger" role="alert">@errorMessage</div>
+}
+else if (isLoading)
+{
+    <div class="text-center py-5" role="status">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading your events...</span>
+        </div>
+    </div>
+}
+else
+{
+    <section class="mb-5" aria-labelledby="hosted-heading">
+        <h2 id="hosted-heading" class="h4 fw-bold mb-3">Events I'm Hosting (@hostedEvents.Count)</h2>
+        @if (hostedEvents.Count == 0)
+        {
+            <div class="p-4 border rounded-3 bg-light text-muted">
+                You haven't created any events yet. <a href="/events/create">Create your first event</a>.
+            </div>
+        }
+        else
+        {
+            <div class="list-group shadow-sm">
+                @foreach (var ev in hostedEvents)
+                {
+                    <div class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
+                        <div>
+                            <a href="/events/@ev.Id" class="fw-bold text-decoration-none fs-5">@ev.Title</a>
+                            <div class="small text-muted">
+                                @ev.EventDate.ToString("ddd, MMM d, yyyy • h:mm tt") &mdash; @ev.Location
+                            </div>
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="badge bg-secondary">@ev.Rsvps.Count / @ev.Capacity RSVPs</span>
+                            <a href="/events/@ev.Id" class="btn btn-outline-primary btn-sm">Roster</a>
+                            <a href="/events/edit/@ev.Id" class="btn btn-outline-secondary btn-sm">Edit</a>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </section>
+
+    <section aria-labelledby="attending-heading">
+        <h2 id="attending-heading" class="h4 fw-bold mb-3">My Upcoming RSVPs (@attendingEvents.Count)</h2>
+        @if (attendingEvents.Count == 0)
+        {
+            <div class="p-4 border rounded-3 bg-light text-muted">
+                You haven't RSVP'd to any events yet. <a href="/">Browse community events</a>.
+            </div>
+        }
+        else
+        {
+            <div class="list-group shadow-sm">
+                @foreach (var ev in attendingEvents)
+                {
+                    <div class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
+                        <div>
+                            <a href="/events/@ev.Id" class="fw-bold text-decoration-none fs-5">@ev.Title</a>
+                            <div class="small text-muted">
+                                @ev.EventDate.ToString("ddd, MMM d, yyyy • h:mm tt") &mdash; @ev.Location
+                            </div>
+                        </div>
+                        <a href="/events/@ev.Id" class="btn btn-outline-primary btn-sm">Manage RSVP</a>
+                    </div>
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    private List<Event> hostedEvents = new();
+    private List<Event> attendingEvents = new();
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var userId = authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (!string.IsNullOrEmpty(userId))
+            {
+                var allEvents = await EventService.GetAllEventsAsync();
+                hostedEvents = allEvents.Where(e => e.OrganizerId == userId).ToList();
+                attendingEvents = allEvents.Where(e => e.Rsvps.Any(r => r.UserId == userId)).ToList();
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Could not load your events: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+}
